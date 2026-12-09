@@ -1,0 +1,4 @@
+# Carried from emu198x/emu198x's .gitattributes with these paths.
+/test-data/commodore-pet/board-v5/*.state binary
+/test-data/commodore-pet/board-v5/*.output binary
+/test-data/synthetic-firmware/commodore-pet-*.rom binary
