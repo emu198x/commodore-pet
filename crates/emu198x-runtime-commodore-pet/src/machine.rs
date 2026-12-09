@@ -1,12 +1,12 @@
 //! Closed dispatch for the four fixed PET board owners.
 use crate::profiles::Model;
-use common_commodore_pet::{Pet as State, PetKey};
+use emu198x_common_commodore_pet::{Pet as State, PetKey};
 /// Live machine with a checked board owner.
 pub enum Pet {
-    Pet2001Original8k(machine_commodore_pet_2001_320008::Pet),
-    Pet2001n32k(machine_commodore_pet_2001n_32k::Pet),
-    Pet4032(machine_commodore_pet_4032::Pet),
-    Pet8032(machine_commodore_pet_8032::Pet),
+    Pet2001Original8k(emu198x_machine_commodore_pet_2001_320008::Pet),
+    Pet2001n32k(emu198x_machine_commodore_pet_2001n_32k::Pet),
+    Pet4032(emu198x_machine_commodore_pet_4032::Pet),
+    Pet8032(emu198x_machine_commodore_pet_8032::Pet),
 }
 impl Pet {
     pub(crate) fn new(
@@ -23,14 +23,18 @@ impl Pet {
     }
     pub(crate) fn from_state(model: Model, state: State) -> Result<Self, String> {
         Ok(match model {
-            Model::Pet2001Original8k => {
-                Self::Pet2001Original8k(machine_commodore_pet_2001_320008::Pet::from_state(state)?)
+            Model::Pet2001Original8k => Self::Pet2001Original8k(
+                emu198x_machine_commodore_pet_2001_320008::Pet::from_state(state)?,
+            ),
+            Model::Pet2001n32k => Self::Pet2001n32k(
+                emu198x_machine_commodore_pet_2001n_32k::Pet::from_state(state)?,
+            ),
+            Model::Pet40Col => {
+                Self::Pet4032(emu198x_machine_commodore_pet_4032::Pet::from_state(state)?)
             }
-            Model::Pet2001n32k => {
-                Self::Pet2001n32k(machine_commodore_pet_2001n_32k::Pet::from_state(state)?)
+            Model::Pet80Col => {
+                Self::Pet8032(emu198x_machine_commodore_pet_8032::Pet::from_state(state)?)
             }
-            Model::Pet40Col => Self::Pet4032(machine_commodore_pet_4032::Pet::from_state(state)?),
-            Model::Pet80Col => Self::Pet8032(machine_commodore_pet_8032::Pet::from_state(state)?),
         })
     }
     pub(crate) fn state(&self) -> &State {
@@ -97,7 +101,7 @@ impl Pet {
             Self::Pet8032(m) => m.release_all_keys(),
         }
     }
-    pub fn cpu_mut(&mut self) -> &mut common_commodore_pet::M6502 {
+    pub fn cpu_mut(&mut self) -> &mut emu198x_common_commodore_pet::M6502 {
         match self {
             Self::Pet2001Original8k(m) => m.cpu_mut(),
             Self::Pet2001n32k(m) => m.cpu_mut(),

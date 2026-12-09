@@ -90,7 +90,7 @@ fn arbitrary_phase_continuations_preserve_first_pixels_audio_and_clocks() {
         for phase in [1, 17, 127, 1021] {
             let mut live = runtime(model);
             let m = live.machine_mut().expect("machine");
-            m.press_key(common_commodore_pet::PetKey::Plus);
+            m.press_key(emu198x_common_commodore_pet::PetKey::Plus);
             m.poke(0x8000, 0x81);
             for _ in 0..phase {
                 m.step_instruction();

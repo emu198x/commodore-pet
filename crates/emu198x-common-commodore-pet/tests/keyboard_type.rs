@@ -11,7 +11,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use common_commodore_pet::{Pet, PetKey};
+use emu198x_common_commodore_pet::{Pet, PetKey};
 
 fn rom(name: &str) -> Option<Vec<u8>> {
     if let Ok(dir) = env::var("EMU198X_PET_ROMS") {
@@ -58,7 +58,7 @@ fn booted() -> Option<Pet> {
         basic,
         editor,
         charrom,
-        common_commodore_pet::Board::Pet2001n32k,
+        emu198x_common_commodore_pet::Board::Pet2001n32k,
     );
     for _ in 0..120 {
         sys.run_frame();
@@ -101,7 +101,7 @@ fn types_a_basic_line_and_prints_the_result() {
         basic,
         editor,
         charrom,
-        common_commodore_pet::Board::Pet2001n32k,
+        emu198x_common_commodore_pet::Board::Pet2001n32k,
     );
     for _ in 0..120 {
         sys.run_frame();
@@ -158,7 +158,7 @@ fn types_a_subtraction_through_the_keypad_minus() {
         basic,
         editor,
         charrom,
-        common_commodore_pet::Board::Pet2001n32k,
+        emu198x_common_commodore_pet::Board::Pet2001n32k,
     );
     for _ in 0..120 {
         sys.run_frame();

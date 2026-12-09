@@ -1,6 +1,6 @@
 //! Original 320008 board: complete firmware identities, physical BASIC input.
+use emu198x_runtime_commodore_pet::{Model, PetRuntime};
 use emu198x_shell::{HeadlessSession, InputEvent, MachineCore};
-use runtime_commodore_pet::{Model, PetRuntime};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 fn rom(root: &Path, name: &str, hash: &str) -> Vec<u8> {

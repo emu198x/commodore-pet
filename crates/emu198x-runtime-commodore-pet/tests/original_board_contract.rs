@@ -1,6 +1,6 @@
 //! All current owners use the approved v6 contract and retain concrete identity.
+use emu198x_runtime_commodore_pet::{Model, PetRuntime};
 use emu198x_shell::{MachineCore, MachineError};
-use runtime_commodore_pet::{Model, PetRuntime};
 fn runtime(model: Model) -> PetRuntime {
     let mut k = vec![0xea; 4096];
     k[..3].copy_from_slice(&[0x4c, 0, 0xf0]);
@@ -17,7 +17,7 @@ fn runtime(model: Model) -> PetRuntime {
 #[test]
 fn four_board_profiles_and_current_saves_are_unambiguous() {
     assert_eq!(Model::ALL.len(), 4);
-    let profiles = runtime_commodore_pet::profiles();
+    let profiles = emu198x_runtime_commodore_pet::profiles();
     assert_eq!(profiles.len(), 4);
     for model in Model::ALL {
         assert_eq!(Model::from_variant_id(model.variant_id()), Some(model));

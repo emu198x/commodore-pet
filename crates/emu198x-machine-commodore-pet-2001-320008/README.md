@@ -3,7 +3,7 @@
 One physical 6540-ROM / 6550-SRAM board owner. The current profile fits 8 KiB
 of RAM and uses the original discrete 40-column video. Other static-board
 assemblies (320081, 320132, 320137) are separate machines; the later dynamic-RAM
-2001N is owned by `machine-commodore-pet-2001n-32k`.
+2001N is owned by `emu198x-machine-commodore-pet-2001n-32k`.
 
 The family runtime profile is `commodore-pet-2001-320008-8k`; its machine ID is
 `commodore-pet-2001-320008`. Source: Commodore schematic 320026 sheets 2/3,

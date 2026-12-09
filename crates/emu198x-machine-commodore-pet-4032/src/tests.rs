@@ -1,5 +1,5 @@
 use super::*;
-use common_commodore_pet::{Board, Pet as Raw};
+use emu198x_common_commodore_pet::{Board, Pet as Raw};
 fn roms() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut k = vec![0xea; 4096];
     k[..8].copy_from_slice(&[0xa9, 0x42, 0x8d, 0, 2, 0x4c, 5, 0xf0]);

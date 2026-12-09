@@ -7,11 +7,11 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_pet::{Model, PetRuntime};
 use emu198x_shell::{
     HostIo, MachineCore, MachineTime, MediaImage, MediaKind, MediaSet, NullAudioSink,
     NullFrameSink, NullTraceSink,
 };
-use runtime_commodore_pet::{Model, PetRuntime};
 
 /// `10 POKE32768,1` — writes screen code 1 ("A") to the top-left cell, which is
 /// observable without decoding the display. PET BASIC text starts at $0401.

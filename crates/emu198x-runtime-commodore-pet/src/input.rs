@@ -1,7 +1,7 @@
 //! PET keyboard input mapping.
 
 use crate::machine::Pet;
-use common_commodore_pet::PetKey;
+use emu198x_common_commodore_pet::PetKey;
 use emu198x_shell::InputEvent;
 
 pub(crate) fn apply_input_event(machine: &mut Pet, event: &InputEvent) {

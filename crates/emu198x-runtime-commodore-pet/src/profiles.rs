@@ -121,12 +121,12 @@ impl Model {
     pub const fn region(self) -> Region {
         Region::Other
     }
-    pub const fn board(self) -> common_commodore_pet::Board {
+    pub const fn board(self) -> emu198x_common_commodore_pet::Board {
         match self {
-            Self::Pet2001Original8k => common_commodore_pet::Board::Pet2001Original8k,
-            Self::Pet2001n32k => common_commodore_pet::Board::Pet2001n32k,
-            Self::Pet40Col => common_commodore_pet::Board::Pet4032,
-            Self::Pet80Col => common_commodore_pet::Board::Pet8032,
+            Self::Pet2001Original8k => emu198x_common_commodore_pet::Board::Pet2001Original8k,
+            Self::Pet2001n32k => emu198x_common_commodore_pet::Board::Pet2001n32k,
+            Self::Pet40Col => emu198x_common_commodore_pet::Board::Pet4032,
+            Self::Pet80Col => emu198x_common_commodore_pet::Board::Pet8032,
         }
     }
     pub const fn machine_id(self) -> &'static str {

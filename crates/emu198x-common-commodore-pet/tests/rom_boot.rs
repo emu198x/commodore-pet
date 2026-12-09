@@ -4,7 +4,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use common_commodore_pet::Pet;
+use emu198x_common_commodore_pet::Pet;
 
 fn rom(name: &str, env: &str, default_name: &str) -> Option<Vec<u8>> {
     if let Ok(p) = env::var(env) {
@@ -41,7 +41,7 @@ fn rom_set_boots_without_panic() {
         basic,
         editor,
         char_rom,
-        common_commodore_pet::Board::Pet2001n32k,
+        emu198x_common_commodore_pet::Board::Pet2001n32k,
     );
     for _ in 0..200 {
         sys.run_frame();

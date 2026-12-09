@@ -1,4 +1,4 @@
-use common_commodore_pet::{Board, Pet, PetKey};
+use emu198x_common_commodore_pet::{Board, Pet, PetKey};
 use std::path::Path;
 fn screen(p: &Pet, cols: u16) -> String {
     (0..cols * 25)

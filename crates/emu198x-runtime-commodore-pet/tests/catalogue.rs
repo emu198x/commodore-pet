@@ -1,7 +1,7 @@
-use emu198x_shell::{FamilyRuntime, FirmwareImage, FirmwareSet, MachineCore, ResetKind};
-use runtime_commodore_pet::{
+use emu198x_runtime_commodore_pet::{
     BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, EDITOR_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model, PetRuntime,
 };
+use emu198x_shell::{FamilyRuntime, FirmwareImage, FirmwareSet, MachineCore, ResetKind};
 
 #[test]
 fn catalogue_installs_all_firmware_and_snapshot_reset_retains_it() {

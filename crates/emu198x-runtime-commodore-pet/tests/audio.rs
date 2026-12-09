@@ -4,10 +4,10 @@
 //! BASIC does for a tone, confirming the runtime pushes a real waveform into
 //! the `AudioPacket` it plumbs instead of the empty buffer it used to send.
 
+use emu198x_runtime_commodore_pet::{Model, PetRuntime};
 use emu198x_shell::{
     AudioCapture, CapturedAudio, HostIo, MachineCore, MachineTime, NullFrameSink, NullTraceSink,
 };
-use runtime_commodore_pet::{Model, PetRuntime};
 
 /// 6502 program run from reset: point the VIA at a free-running shift-out tone
 /// (ACR bits 4-2 = 100) at the T2 rate, then spin. This is the PET's BASIC

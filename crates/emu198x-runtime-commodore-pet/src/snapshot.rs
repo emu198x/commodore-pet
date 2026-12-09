@@ -6,7 +6,7 @@
 //! ROM set. A borrowing envelope for encode (no clone), an owning envelope
 //! for decode.
 
-use common_commodore_pet::Pet;
+use emu198x_common_commodore_pet::Pet;
 use emu198x_shell::{MachineCore, MachineError, MachineTime};
 use serde::{Deserialize, Serialize};
 
@@ -148,7 +148,7 @@ mod tests {
     }
     #[test]
     fn malformed_or_foreign_payload_does_not_mutate_live_runtime() {
-        use common_commodore_pet::{Board, Pet};
+        use emu198x_common_commodore_pet::{Board, Pet};
         use emu198x_shell::{MachineCore, MachineTime};
         let mut runtime = PetRuntime::new(
             Model::Pet40Col,

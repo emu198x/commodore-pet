@@ -52,7 +52,7 @@ fn original_ca2_blanks_white_video_without_a_crtc() {
 #[test]
 fn foreign_board_and_incorrect_rom_allocations_reject() {
     let (k, b, e, c) = firmware();
-    let foreign = common_commodore_pet::Pet::new(
+    let foreign = emu198x_common_commodore_pet::Pet::new(
         k.clone(),
         b.clone(),
         e.clone(),

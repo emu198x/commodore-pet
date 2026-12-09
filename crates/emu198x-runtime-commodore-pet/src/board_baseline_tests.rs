@@ -48,7 +48,7 @@ fn specimen(model: Model) -> PetRuntime {
     let m = r.machine_mut().expect("machine");
     m.poke(0x8000, 1);
     m.poke(0x8001, 0x81);
-    m.press_key(common_commodore_pet::PetKey::Plus);
+    m.press_key(emu198x_common_commodore_pet::PetKey::Plus);
     for (a, v) in [(0xe848, 100), (0xe84b, 0x10), (0xe84a, 0xf0)] {
         m.poke(a, v);
     }
