@@ -7,6 +7,7 @@ description = "Commodore PET (1977/79) — 6502 + 6845 CRTC + 6520 PIA + 6522 VI
 version = "0.53.3"
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 
 [dependencies]
