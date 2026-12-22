@@ -1,6 +1,7 @@
 //! Commodore PET family metadata and runtime surface.
 
 mod input;
+mod known_firmware;
 pub mod machine;
 mod profiles;
 mod queries;
