@@ -5,7 +5,7 @@ mod keyboard;
 pub mod owner;
 mod video;
 pub use video::Board;
-use video::Video;
+use video::{Stretch, Video};
 
 pub use input::PetKey;
 pub use keyboard::KeyboardState;
@@ -142,7 +142,13 @@ impl Pet {
         let start = self.master_clock;
         self.take_frame_complete();
         let mut completed = false;
-        for _ in 0..30_000 {
+        let end = start + 30_000;
+        while self.master_clock < end {
+            let quiet = u64::from(self.quiet_cycles()).min(end - self.master_clock);
+            if quiet >= 2 {
+                self.run_ahead(quiet as u32);
+                continue;
+            }
             self.tick();
             if self.take_frame_complete() {
                 completed = true;
@@ -159,14 +165,19 @@ impl Pet {
 
     fn tick(&mut self) {
         self.master_clock += 1;
-        self.tick_display();
+        self.tick_display(self.via.ca2_out);
         let sync = self.video.retrace_level();
         self.update_ieee_lines(sync);
         self.via.tick();
-        self.tick_audio();
+        self.run_audio(1);
         self.pia.set_cb1(sync);
         self.cpu.irq = self.pia.irq_pending() || self.pia2.irq_pending() || self.via.irq;
         self.cpu.tick();
+        self.access_bus();
+    }
+
+    /// Serve the CPU's access for the current cycle.
+    fn access_bus(&mut self) {
         if self.cpu.rw {
             self.cpu.data_in = self.mem_read(self.cpu.addr);
         } else {
@@ -174,6 +185,73 @@ impl Pet {
             if self.board == Board::Pet2001Original8k {
                 self.cpu.data_in = self.cpu.data; // retain the last driven bus value
             }
+        }
+    }
+
+    /// How many of the coming cycles leave the retrace line alone and don't
+    /// end the frame, if the CPU touches no chip. The PIAs' interrupts hold
+    /// still for them.
+    fn quiet_cycles(&mut self) -> u32 {
+        // Lines the CPU changed in its last cycle reach the chips first.
+        let sync = self.video.retrace_level();
+        self.update_ieee_lines(sync);
+        self.pia.set_cb1(sync);
+        self.video.quiet_ticks()
+    }
+
+    /// Run the CPU for up to `cycles`, which must all be
+    /// [quiet](Self::quiet_cycles), then bring the display up to it. The VIA
+    /// falls behind as well while it can only count its timers. Otherwise it
+    /// keeps step, as it does while it plays a tone.
+    ///
+    /// It stops early at an access to a chip. The others catch up first, so
+    /// it happens in its own cycle. The display also catches up before a
+    /// write to the memory it is showing.
+    fn run_ahead(&mut self, cycles: u32) {
+        let via_quiet = self.via.quiet_ticks();
+        let via_waits = via_quiet >= 2;
+        let cycles = if via_waits {
+            cycles.min(via_quiet)
+        } else {
+            cycles
+        };
+        let pia_irq = self.pia.irq_pending() || self.pia2.irq_pending();
+        self.cpu.irq = pia_irq || self.via.irq;
+        let mut drawn = 0;
+        let mut ran = 0;
+        while ran < cycles {
+            ran += 1;
+            self.master_clock += 1;
+            if !via_waits {
+                let bank = self.via.ca2_out;
+                self.via.tick();
+                if self.via.ca2_out != bank {
+                    // This cycle's character came before the change.
+                    self.run_display(ran - drawn, bank);
+                    drawn = ran;
+                }
+                self.run_audio(1);
+                self.cpu.irq = pia_irq || self.via.irq;
+            }
+            self.cpu.tick();
+            match self.cpu.addr {
+                0xE800..=0xEFFF => break,
+                0x8000..=0x8FFF if !self.cpu.rw => {
+                    self.run_display(ran - drawn, self.via.ca2_out);
+                    drawn = ran;
+                    self.access_bus();
+                }
+                _ if self.cpu.rw => self.cpu.data_in = self.read_bus(self.cpu.addr),
+                _ => self.access_bus(),
+            }
+        }
+        self.run_display(ran - drawn, self.via.ca2_out);
+        if via_waits {
+            self.via.run(ran);
+            self.run_audio(ran);
+        }
+        if matches!(self.cpu.addr, 0xE800..=0xEFFF) {
+            self.access_bus();
         }
     }
 
@@ -208,9 +286,9 @@ impl Pet {
     /// rotates the SR pattern onto CB2 at the T2 rate — T2 sets the pitch, the
     /// SR byte the timbre — but CB2 driven directly from the PCR clicks the
     /// disc just as well, and both resolve to `cb2_out`.
-    fn tick_audio(&mut self) {
-        self.audio_accum += AUDIO_SAMPLE_RATE;
-        if self.audio_accum >= CPU_CLOCK_HZ {
+    fn run_audio(&mut self, cycles: u32) {
+        self.audio_accum += AUDIO_SAMPLE_RATE * u64::from(cycles);
+        while self.audio_accum >= CPU_CLOCK_HZ {
             self.audio_accum -= CPU_CLOCK_HZ;
             let sample = if self.via.cb2_out { 0.5 } else { -0.5 };
             self.audio_buffer.push(sample);
@@ -223,14 +301,78 @@ impl Pet {
         core::mem::take(&mut self.audio_buffer)
     }
 
-    fn tick_display(&mut self) {
+    /// Draw `cycles` clocks, as that many [`tick_display`](Self::tick_display)
+    /// calls would.
+    /// `bank` is the character bank the VIA's CA2 selects.
+    fn run_display(&mut self, mut cycles: u32, bank: bool) {
+        while cycles != 0 {
+            let Some(stretch) = self.video.run_along_line(cycles) else {
+                self.tick_display(bank);
+                cycles -= 1;
+                continue;
+            };
+            self.draw_stretch(&stretch, bank);
+            cycles -= stretch.count;
+        }
+    }
+
+    /// Draw several characters along one line.
+    fn draw_stretch(&mut self, stretch: &Stretch, bank: bool) {
+        let beam = &stretch.first;
+        let height = self.framebuffer_height() - BORDER_BOTTOM;
+        let y = BORDER_TOP + u32::from(beam.y);
+        if y >= height {
+            return;
+        }
+        let pairs = if self.board == Board::Pet8032 { 2 } else { 1 };
+        let left = BORDER_LEFT + u32::from(beam.x) * pairs * 8;
+        let edge = self.screen_width_px - BORDER_RIGHT;
+        if left >= edge {
+            return;
+        }
+        let right = edge.min(left + stretch.count * pairs * 8);
+        let row = (y * self.screen_width_px) as usize;
+        let line = row + left as usize..row + right as usize;
+        let original = self.board == Board::Pet2001Original8k;
+        let blanked = original && self.pia.cra() & 0x28 == 0x20;
+        if !beam.display || blanked || beam.ra >= 8 {
+            self.framebuffer[line].fill(0xff00_0000);
+            return;
+        }
+        let crtc = !self.board.is_discrete();
+        let ink = if original { 0xffff_ffff } else { 0xff00_ff00 };
+        let bank = usize::from(bank) * 1024 + usize::from(beam.ra);
+        for (character, cell) in self.framebuffer[line].chunks_mut(8).enumerate() {
+            let ma = beam.ma.wrapping_add((character / pairs as usize) as u16);
+            let half = character % pairs as usize;
+            let address = (usize::from(ma) * pairs as usize + half) & self.board.video_mask();
+            let code = self.video_ram[address];
+            let byte = self.char_rom.get(bank + usize::from(code & 0x7f) * 8);
+            let byte = byte.copied().unwrap_or(0);
+            let reverse = crtc && ma & 0x1000 == 0;
+            let glyph = if (code & 0x80 != 0) ^ reverse {
+                !byte
+            } else {
+                byte
+            };
+            for (pixel, out) in cell.iter_mut().enumerate() {
+                *out = if glyph & (0x80 >> pixel) != 0 {
+                    ink
+                } else {
+                    0xff00_0000
+                };
+            }
+        }
+    }
+
+    fn tick_display(&mut self, bank: bool) {
         let beam = self.video.tick();
         self.frame_complete |= beam.frame;
         let pairs = if self.board == Board::Pet8032 { 2 } else { 1 };
         for half in 0..pairs {
             let address = (usize::from(beam.ma) * pairs + half) & self.board.video_mask();
             let code = self.video_ram[address];
-            let bank = usize::from(self.via.ca2_out) * 1024;
+            let bank = usize::from(bank) * 1024;
             let inverse = (code & 0x80 != 0) ^ beam.reverse;
             let original_blanked = self.board == Board::Pet2001Original8k
                 && self.pia.cra() & 0x20 != 0
@@ -318,6 +460,10 @@ impl Pet {
 
     fn mem_read(&mut self, addr: u16) -> u8 {
         self.update_ieee_lines(self.video.retrace_level());
+        self.read_bus(addr)
+    }
+
+    fn read_bus(&mut self, addr: u16) -> u8 {
         if self.board == Board::Pet2001Original8k && (0xe800..=0xefff).contains(&addr) {
             // Common 320130 sheet 1: independent select bits, so more than
             // one chip can drive a read. No CRTC is fitted on this board.
@@ -545,6 +691,189 @@ impl Pet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Random(u32);
+
+    impl Random {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            (self.0 >> 8) as usize % limit
+        }
+
+        fn byte(&mut self) -> u8 {
+            self.below(256) as u8
+        }
+
+        fn pick(&mut self, from: &[u8]) -> u8 {
+            from[self.below(from.len())]
+        }
+    }
+
+    /// A KERNAL that draws, pokes the chips and counts in a loop, with an
+    /// interrupt routine that acknowledges every source.
+    fn random_kernal(random: &mut Random, board: Board) -> Vec<u8> {
+        let store = |code: &mut Vec<u8>, value: u8, addr: u16| {
+            code.extend([0xA9, value, 0x8D, addr as u8, (addr >> 8) as u8]);
+        };
+        let mut code = vec![0x78, 0xD8, 0xA2, 0xFF, 0x9A]; // SEI, CLD, LDX #$FF, TXS
+        store(&mut code, 0x3D, 0xE813); // retrace interrupt on
+        store(&mut code, 0xC0 | random.byte() & 0x7F, 0xE84E);
+        store(&mut code, random.byte() & 0x1F, 0xE845);
+        code.push(0x58); // CLI
+        let top = code.len();
+        while code.len() < 0xC00 {
+            match random.below(16) {
+                // Screen writes, one at a time and in runs.
+                0..=2 => {
+                    let addr = 0x8000 + random.below(0xD00) as u16;
+                    store(&mut code, random.byte(), addr);
+                }
+                3 => {
+                    let addr = 0x8000 + random.below(0xD00) as u16;
+                    let [low, high] = addr.to_le_bytes();
+                    // LDX #n; loop: TXA; STA addr,X; DEX; BNE loop
+                    code.extend([0xA2, random.byte(), 0x8A, 0x9D, low, high, 0xCA, 0xD0, 0xF9]);
+                }
+                4 | 5 => {
+                    let low = 0x40 | random.below(16) as u8;
+                    code.extend([0xAD, low, 0xE8]);
+                }
+                6 => {
+                    let low = random.pick(&[0x10, 0x11, 0x12, 0x13, 0x20, 0x21, 0x22, 0x23]);
+                    code.extend([0xAD, low, 0xE8]);
+                }
+                7 => {
+                    // Timers and shift register, with short counts.
+                    let low = random.pick(&[0x44, 0x46, 0x48, 0x4A]);
+                    store(&mut code, random.byte(), 0xE800 | u16::from(low));
+                    store(&mut code, random.pick(&[0, 0, 1, 3]), 0xE845);
+                    store(&mut code, random.pick(&[0, 0, 1, 2]), 0xE849);
+                }
+                8 => {
+                    let low = random.pick(&[0x40, 0x41, 0x42, 0x4B, 0x4C, 0x4E]);
+                    store(&mut code, random.byte(), 0xE800 | u16::from(low));
+                }
+                9 => {
+                    let low = random.pick(&[0x10, 0x12, 0x20, 0x22]);
+                    store(&mut code, random.byte(), 0xE800 | u16::from(low));
+                }
+                10 => {
+                    let low = random.pick(&[0x11, 0x13, 0x13, 0x21, 0x23]);
+                    store(
+                        &mut code,
+                        0x04 | random.byte() & 0x3F,
+                        0xE800 | u16::from(low),
+                    );
+                }
+                11 if !board.is_discrete() => {
+                    let (reg, value) = match random.below(8) {
+                        0 => (0, 40 + random.below(90) as u8),
+                        1 => (1, 20 + random.below(30) as u8),
+                        2 => (6, 10 + random.below(18) as u8),
+                        3 => (7, 20 + random.below(8) as u8),
+                        4 => (9, 5 + random.below(6) as u8),
+                        5 => (12, random.byte() & 0x3F),
+                        6 => (13, random.byte()),
+                        _ => (14, random.byte()),
+                    };
+                    store(&mut code, reg, 0xE880);
+                    store(&mut code, value, 0xE881);
+                    code.extend([0xAD, random.pick(&[0x80, 0x81]), 0xE8]);
+                }
+                12 => code.extend([0xE6, random.byte()]), // INC zero page
+                13 => code.extend([0x48, 0x68, 0x4D, random.byte(), 0x04]),
+                _ => {
+                    // LDX #n; loop: DEX; BNE loop
+                    code.extend([0xA2, random.byte(), 0xCA, 0xD0, 0xFD]);
+                }
+            }
+        }
+        code.push(0x58);
+        let [low, high] = (0xF000 + top as u16).to_le_bytes();
+        code.extend([0x4C, low, high]);
+        code.resize(0xE00, 0xEA);
+        // PHA; LDA $E812; LDA $E822; LDA $E810; LDA $E820; LDA #$7F;
+        // STA $E84D; INC $0400; PLA; RTI
+        code.extend([0x48, 0xAD, 0x12, 0xE8, 0xAD, 0x22, 0xE8, 0xAD, 0x10, 0xE8]);
+        code.extend([0xAD, 0x20, 0xE8, 0xA9, 0x7F, 0x8D, 0x4D, 0xE8]);
+        code.extend([0xEE, 0x00, 0x04, 0xD0, 0x03, 0xEE, 0x01, 0x04, 0x68, 0x40]);
+        code.resize(0x1000, 0xEA);
+        code[0xFFA..].copy_from_slice(&[0x00, 0xFE, 0x00, 0xF0, 0x00, 0xFE]);
+        code
+    }
+
+    #[test]
+    fn running_ahead_matches_ticking() {
+        let (mut interrupts, mut ink, mut sounds, mut capped, mut frames) = (0, 0, 0, 0, 0);
+        for seed in 1..=48 {
+            let mut random = Random(0x9E37_79B1_u32.wrapping_mul(seed));
+            let board = [
+                Board::Pet2001Original8k,
+                Board::Pet2001n32k,
+                Board::Pet4032,
+                Board::Pet8032,
+            ][seed as usize % 4];
+            let kernal = random_kernal(&mut random, board);
+            let chars = (0..2048).map(|_| random.byte()).collect();
+            let basic = vec![0xEA; if board.is_discrete() { 0x2000 } else { 0x3000 }];
+            let mut ran = Pet::new(kernal, basic, vec![0xEA; 0x800], chars, board);
+            let mut ticked = ran.cold_boot();
+            for frame in 0..40 {
+                if random.below(3) == 0 {
+                    let key = [PetKey::A, PetKey::E, PetKey::H, PetKey::K][random.below(4)];
+                    let release = random.below(2) == 0;
+                    for pet in [&mut ran, &mut ticked] {
+                        pet.release_all_keys();
+                        if !release {
+                            pet.press_key(key);
+                        }
+                    }
+                }
+                let start = ticked.master_clock;
+                let mut completed = false;
+                for _ in 0..30_000 {
+                    ticked.tick();
+                    if ticked.take_frame_complete() {
+                        completed = true;
+                        break;
+                    }
+                }
+                ticked.frame_count += u64::from(completed);
+                let want = (ticked.master_clock - start, completed);
+                assert_eq!(ran.run_native_frame(), want, "seed {seed}, frame {frame}");
+                let sound = ticked.take_audio_buffer();
+                sounds += sound.windows(2).filter(|pair| pair[0] != pair[1]).count();
+                assert!(
+                    ran.take_audio_buffer() == sound,
+                    "seed {seed}, frame {frame}: sound"
+                );
+                assert!(
+                    ran.framebuffer == ticked.framebuffer,
+                    "seed {seed}, frame {frame}: picture"
+                );
+                assert!(
+                    postcard::to_allocvec(&ran).expect("encode")
+                        == postcard::to_allocvec(&ticked).expect("encode"),
+                    "seed {seed}, frame {frame}: saved state"
+                );
+                capped += u32::from(!completed);
+                frames += u32::from(completed);
+            }
+            interrupts += u32::from(ticked.ram[0x400]) + 256 * u32::from(ticked.ram[0x401]);
+            ink += ticked
+                .framebuffer
+                .iter()
+                .filter(|&&dot| dot != 0xff00_0000)
+                .count();
+        }
+        assert!(
+            interrupts > 1_500 && ink > 300_000 && sounds > 1_000 && frames > 1_300 && capped > 10,
+            "too little: {interrupts} interrupts, {ink} dots, {sounds} sound changes, \
+             {frames} frames, {capped} cut short"
+        );
+    }
 
     fn make_pet() -> Pet {
         let mut kernal = vec![0u8; 0x1000];
