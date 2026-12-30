@@ -65,6 +65,13 @@ pub(crate) struct Beam {
     pub reverse: bool,
     pub frame: bool,
 }
+/// Clocks along one line with the display on or off throughout. The memory
+/// address counts up from the first, if it is on. `first.reverse` only
+/// describes the first clock.
+pub(crate) struct Stretch {
+    pub first: Beam,
+    pub count: u32,
+}
 impl Video {
     pub fn new(board: Board) -> Self {
         if board.is_discrete() {
@@ -145,6 +152,84 @@ impl Video {
                     *y = y.saturating_add(1);
                 }
                 beam
+            }
+        }
+    }
+    /// How many of the coming ticks neither move the retrace level nor end
+    /// the frame, if the CPU touches no register. There may be more.
+    pub fn quiet_ticks(&self) -> u32 {
+        match self {
+            Self::Discrete { x, y, .. } => {
+                const VIDEO_OFF: u32 = 199 * 64 + 39;
+                const VIDEO_ON: u32 = 259 * 64 + 39;
+                const LAST: u32 = 259 * 64 + 63;
+                let now = u32::from(*y) * 64 + u32::from(*x);
+                let next = [VIDEO_OFF, VIDEO_ON, LAST]
+                    .into_iter()
+                    .find(|&tick| tick >= now);
+                next.unwrap_or(now) - now
+            }
+            Self::Crtc { chip, .. } => chip.ticks_without_vertical_change(),
+        }
+    }
+    /// Move up to `ticks` clocks along one line, stopping before the line
+    /// ends and where the display goes on or off. `None` if the next tick has
+    /// to be taken alone.
+    pub fn run_along_line(&mut self, ticks: u32) -> Option<Stretch> {
+        match self {
+            Self::Discrete { x, y, .. } => {
+                let end = match *x {
+                    0..=39 => 39,
+                    _ => 63,
+                };
+                let count = ticks.min(end - u32::from(*x));
+                if count == 0 {
+                    return None;
+                }
+                let stretch = Stretch {
+                    count,
+                    first: Beam {
+                        x: *x,
+                        y: *y,
+                        ma: (*y / 8) * 40 + u16::from(*x),
+                        ra: (*y % 8) as u8,
+                        display: *x < 40 && *y < 200,
+                        reverse: false,
+                        frame: false,
+                    },
+                };
+                *x += count as u8;
+                Some(stretch)
+            }
+            Self::Crtc { chip, y } => {
+                let x = chip.horizontal_counter();
+                let mut end = chip.regs()[0];
+                if x < chip.regs()[1] {
+                    end = end.min(chip.regs()[1]);
+                }
+                let count = ticks.min(u32::from(end.saturating_sub(x)));
+                if count == 0 {
+                    return None;
+                }
+                let ra = chip.raster_address();
+                chip.run(count);
+                let mut ma = chip.memory_address();
+                if chip.display_enable {
+                    ma = ma.wrapping_sub(count as u16 - 1) & 0x3FFF;
+                }
+                let display = chip.display_enable;
+                Some(Stretch {
+                    count,
+                    first: Beam {
+                        x,
+                        y: *y,
+                        ma,
+                        ra,
+                        display,
+                        reverse: ma & 0x1000 == 0,
+                        frame: false,
+                    },
+                })
             }
         }
     }
