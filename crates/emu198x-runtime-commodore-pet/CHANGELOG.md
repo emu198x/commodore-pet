@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.2](https://github.com/emu198x/commodore-pet/compare/emu198x-runtime-commodore-pet-v0.54.1...emu198x-runtime-commodore-pet-v0.54.2) - 2026-12-30
+
+### Performance
+
+- convert the PET's finished picture in one go
+
 ## [0.54.1](https://github.com/emu198x/commodore-pet/compare/emu198x-runtime-commodore-pet-v0.54.0...emu198x-runtime-commodore-pet-v0.54.1) - 2026-12-22
 
 ### Fixed
