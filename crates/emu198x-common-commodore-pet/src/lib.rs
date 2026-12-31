@@ -1,4 +1,19 @@
 //! Shared PET board wiring; concrete owners select one physical configuration.
+//!
+//! Cassette port 1 hangs off PIA #1 and the VIA:
+//!
+//! | Line | Pin |
+//! |------|-----|
+//! | Motor, low to run | PIA #1 CB2 |
+//! | Sense, low with a key down | PIA #1 PA4 |
+//! | Read, falling edge | PIA #1 CA1 |
+//! | Write | VIA PB3 |
+//!
+//! Sources: Raeto West, *Programming the PET/CBM* (COMPUTE!, 1982), the PIA and
+//! VIA tables in chapter 14, for the pins; *PET 2001-8 Personal Computer User Manual*
+//! (Commodore, 1978), "Tape cassette operation for files", for the one sense
+//! switch and the write line both ports share. Port 2 is not modelled: its
+//! motor is VIA PB4, its sense PIA #1 PA5 and its read line VIA CB1.
 
 pub mod input;
 mod keyboard;
@@ -11,8 +26,11 @@ pub use input::PetKey;
 pub use keyboard::KeyboardState;
 
 pub use emu198x_mos_6502::M6502;
+
+use emu198x_commodore_datasette::Datasette;
 use emu198x_mos_pia_6520::Pia6520;
 use emu198x_mos_via_6522::Via6522;
+use format198x_commodore_c64_tap::{TapSystem, TapVideo, encode_tap, parse_tap};
 use serde::{Deserialize, Serialize};
 use serde_big_array::BigArray;
 
@@ -55,6 +73,8 @@ pub struct Pet {
     /// Onboard IEEE-488 data/control PIA, including its live IRQ state.
     pia2: Pia6520,
     via: Via6522,
+    /// The tape deck on cassette port 1.
+    datasette: Datasette,
     keyboard: KeyboardState,
     pressed_keys: Vec<PetKey>,
     framebuffer: Vec<u32>,
@@ -76,13 +96,16 @@ impl Pet {
     /// Cold-boot with the installed firmware and the selected display profile.
     #[must_use]
     pub fn cold_boot(&self) -> Self {
-        Self::new(
+        let mut machine = Self::new(
             self.kernal_rom.clone(),
             self.basic_rom.clone(),
             self.editor_rom.clone(),
             self.char_rom.clone(),
             self.board,
-        )
+        );
+        // The deck has its own keys, so a reset leaves the tape where it is.
+        machine.datasette = self.datasette.clone();
+        machine
     }
 
     /// Construct shared state. Fixed owners validate board-specific ROM sizes.
@@ -119,6 +142,7 @@ impl Pet {
             pia: Pia6520::new(),
             pia2: Pia6520::new(),
             via: Via6522::new(),
+            datasette: Datasette::new(),
             keyboard: KeyboardState::new(),
             pressed_keys: Vec::new(),
             framebuffer: vec![
@@ -168,6 +192,8 @@ impl Pet {
         self.tick_display(self.via.ca2_out);
         let sync = self.video.retrace_level();
         self.update_ieee_lines(sync);
+        self.set_datasette_lines();
+        self.pia.set_ca1(!self.datasette.advance_phi2_cycle());
         self.via.tick();
         self.run_audio(1);
         self.pia.set_cb1(sync);
@@ -188,13 +214,87 @@ impl Pet {
         }
     }
 
+    /// Give the deck the levels of its motor and write lines.
+    ///
+    /// A pin the software has not made an output floats high.
+    fn set_datasette_lines(&mut self) {
+        self.datasette.set_motor_on(self.motor_line());
+        self.datasette
+            .set_write_line(self.via.port_b_drive_state() & 0x08 != 0);
+    }
+
+    /// Whether the computer is running the deck's motor.
+    fn motor_line(&self) -> bool {
+        self.pia.cb2_output() == Some(false)
+    }
+
+    /// Put a TAP image in the deck, at its start.
+    ///
+    /// Tapes marked for the C64 are accepted. TAP files only began to name
+    /// their computer in the format's later revisions, so a PET tape can carry
+    /// the C64's zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the image is malformed or names another computer.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let image = parse_tap(bytes).map_err(|reason| reason.to_string())?;
+        if !matches!(image.system, TapSystem::Pet | TapSystem::C64) {
+            return Err(format!(
+                "expected a PET TAP image, found {:?}",
+                image.system
+            ));
+        }
+        self.datasette.load_tap(image);
+        Ok(())
+    }
+
+    /// Put a blank tape in the deck for a `SAVE`.
+    /// [`Self::flush_tape_image`] returns what is recorded on it.
+    pub fn insert_blank_writable_tape(&mut self) {
+        // Every PET runs at 1 MHz, so the video standard says nothing here.
+        self.datasette
+            .insert_blank_writable_tape(TapSystem::Pet, TapVideo::Pal);
+    }
+
+    /// The recorded tape as TAP bytes, or `None` without a writable tape.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the recording can't be written as TAP.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.datasette
+            .recorded_tap_image()
+            .map(encode_tap)
+            .transpose()
+            .map_err(|err| format!("cannot write the recorded tape: {err}"))
+    }
+
+    /// The tape deck.
+    #[must_use]
+    pub fn datasette(&self) -> &Datasette {
+        &self.datasette
+    }
+
+    /// The tape deck, for its keys and its tape.
+    pub fn datasette_mut(&mut self) -> &mut Datasette {
+        &mut self.datasette
+    }
+
     /// How many of the coming cycles leave the retrace line alone and don't
     /// end the frame, if the CPU touches no chip. The PIAs' interrupts hold
-    /// still for them.
+    /// still for them, so there are none while the tape moves.
     fn quiet_cycles(&mut self) -> u32 {
         // Lines the CPU changed in its last cycle reach the chips first.
         let sync = self.video.retrace_level();
         self.update_ieee_lines(sync);
+        self.set_datasette_lines();
+        let motor = self.motor_line();
+        if motor != self.datasette.motor_on() || (motor && self.datasette.sense_active()) {
+            return 0;
+        }
+        // What an idle deck leaves its read line at.
+        self.pia.set_ca1(true);
         self.pia.set_cb1(sync);
         self.video.quiet_ticks()
     }
@@ -271,7 +371,14 @@ impl Pet {
         self.pia2.set_port_a_input(data);
         self.pia2.set_ca1(atn);
         self.pia2.set_cb1(true); // SRQ released on the disconnected bus
-        self.pia.set_port_a_input(if eoi { 0xff } else { 0xbf });
+        self.pia.set_port_a_input(
+            if eoi { 0xff } else { !0x40 }
+                & if self.datasette.sense_active() {
+                    !0x10
+                } else {
+                    0xff
+                },
+        );
         self.via.pb_in = (if ndac { 0xff } else { !1 })
             & if sync { 0xff } else { !0x20 }
             & if nrfd { 0xff } else { !0x40 }
@@ -691,6 +798,8 @@ impl Pet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use emu198x_commodore_datasette::MOTOR_DELAY_CYCLES;
+    use format198x_commodore_c64_tap::TapImage;
 
     struct Random(u32);
 
@@ -712,8 +821,9 @@ mod tests {
     }
 
     /// A KERNAL that draws, pokes the chips and counts in a loop, with an
-    /// interrupt routine that acknowledges every source.
-    fn random_kernal(random: &mut Random, board: Board) -> Vec<u8> {
+    /// interrupt routine that acknowledges every source. With a `tape`, it
+    /// mostly leaves the motor running.
+    fn random_kernal(random: &mut Random, board: Board, tape: bool) -> Vec<u8> {
         let store = |code: &mut Vec<u8>, value: u8, addr: u16| {
             code.extend([0xA9, value, 0x8D, addr as u8, (addr >> 8) as u8]);
         };
@@ -761,11 +871,11 @@ mod tests {
                 }
                 10 => {
                     let low = random.pick(&[0x11, 0x13, 0x13, 0x21, 0x23]);
-                    store(
-                        &mut code,
-                        0x04 | random.byte() & 0x3F,
-                        0xE800 | u16::from(low),
-                    );
+                    let mut value = 0x04 | random.byte() & 0x3F;
+                    if tape && low == 0x13 && random.below(64) != 0 {
+                        value = value & 0x07 | 0x30;
+                    }
+                    store(&mut code, value, 0xE800 | u16::from(low));
                 }
                 11 if !board.is_discrete() => {
                     let (reg, value) = match random.below(8) {
@@ -807,6 +917,7 @@ mod tests {
     #[test]
     fn running_ahead_matches_ticking() {
         let (mut interrupts, mut ink, mut sounds, mut capped, mut frames) = (0, 0, 0, 0, 0);
+        let (mut read, mut recorded) = (0, 0);
         for seed in 1..=48 {
             let mut random = Random(0x9E37_79B1_u32.wrapping_mul(seed));
             let board = [
@@ -815,12 +926,35 @@ mod tests {
                 Board::Pet4032,
                 Board::Pet8032,
             ][seed as usize % 4];
-            let kernal = random_kernal(&mut random, board);
+            // An empty deck, a tape to play or a blank one to record on.
+            let deck = seed / 4 % 3;
+            let kernal = random_kernal(&mut random, board, deck != 0);
             let chars = (0..2048).map(|_| random.byte()).collect();
             let basic = vec![0xEA; if board.is_discrete() { 0x2000 } else { 0x3000 }];
             let mut ran = Pet::new(kernal, basic, vec![0xEA; 0x800], chars, board);
+            if deck == 1 {
+                ran.datasette.load_tap(TapImage {
+                    version: 1,
+                    system: TapSystem::Pet,
+                    video: TapVideo::Pal,
+                    pulses: (0..2_000).map(|_| 1 + random.below(900) as u32).collect(),
+                });
+            } else if deck == 2 {
+                ran.insert_blank_writable_tape();
+            }
+            ran.datasette.play();
             let mut ticked = ran.cold_boot();
             for frame in 0..40 {
+                if random.below(6) == 0 {
+                    let play = random.below(3) != 0;
+                    for pet in [&mut ran, &mut ticked] {
+                        if play {
+                            pet.datasette.play();
+                        } else {
+                            pet.datasette.stop();
+                        }
+                    }
+                }
                 if random.below(3) == 0 {
                     let key = [PetKey::A, PetKey::E, PetKey::H, PetKey::K][random.below(4)];
                     let release = random.below(2) == 0;
@@ -862,6 +996,8 @@ mod tests {
                 frames += u32::from(completed);
             }
             interrupts += u32::from(ticked.ram[0x400]) + 256 * u32::from(ticked.ram[0x401]);
+            read += ticked.datasette.pulse_index();
+            recorded += usize::from(deck == 2) * ticked.datasette.pulse_count();
             ink += ticked
                 .framebuffer
                 .iter()
@@ -872,6 +1008,10 @@ mod tests {
             interrupts > 1_500 && ink > 300_000 && sounds > 1_000 && frames > 1_300 && capped > 10,
             "too little: {interrupts} interrupts, {ink} dots, {sounds} sound changes, \
              {frames} frames, {capped} cut short"
+        );
+        assert!(
+            read > 5_000 && recorded > 50,
+            "too little tape: {read} pulses read, {recorded} recorded"
         );
     }
 
@@ -954,6 +1094,100 @@ mod tests {
             audio.iter().all(|&s| (s - audio[0]).abs() < f32::EPSILON),
             "an untouched CB2 produces no waveform"
         );
+    }
+
+    const PIA_PORT_A: u16 = 0xE810;
+    const PIA_CRA: u16 = 0xE811;
+    const PIA_CRB: u16 = 0xE813;
+    const VIA_PORT_B: u16 = 0xE840;
+    const VIA_DDRB: u16 = 0xE842;
+    const MOTOR_ON: u8 = 0x34;
+    const MOTOR_OFF: u8 = 0x3C;
+
+    #[test]
+    fn a_key_on_the_deck_pulls_pa4_low() {
+        let mut sys = make_pet();
+        sys.mem_write(PIA_CRA, 0x3C);
+        sys.insert_blank_writable_tape();
+        assert_eq!(sys.mem_read(PIA_PORT_A), 0xFF);
+        sys.datasette_mut().play();
+        assert_eq!(sys.mem_read(PIA_PORT_A), 0xEF);
+        sys.datasette_mut().stop();
+        assert_eq!(sys.mem_read(PIA_PORT_A), 0xFF);
+    }
+
+    #[test]
+    fn the_motor_runs_while_cb2_is_low_and_each_pulse_pulls_ca1_low() {
+        let mut sys = make_pet();
+        sys.mem_write(PIA_CRA, 0x3C);
+        sys.datasette.load_tap(TapImage {
+            version: 1,
+            system: TapSystem::Pet,
+            video: TapVideo::Pal,
+            pulses: vec![100, 300],
+        });
+        sys.datasette_mut().play();
+        sys.mem_write(PIA_CRB, MOTOR_OFF);
+        for _ in 0..2 * MOTOR_DELAY_CYCLES {
+            sys.tick();
+        }
+        assert!(!sys.datasette().motor_on());
+
+        sys.mem_write(PIA_CRB, MOTOR_ON);
+        for _ in 0..MOTOR_DELAY_CYCLES - 1 {
+            sys.tick();
+        }
+        assert!(!sys.datasette().motor_on());
+        let mut edges = Vec::new();
+        for cycle in 0..1_000 {
+            sys.tick();
+            if sys.mem_read(PIA_CRA) & 0x80 != 0 {
+                edges.push(cycle);
+                sys.mem_read(PIA_PORT_A); // clears the flag
+            }
+        }
+        assert_eq!(edges, [99, 399]);
+    }
+
+    #[test]
+    fn a_cycle_of_pb3_is_recorded_as_one_pulse() {
+        let mut sys = make_pet();
+        sys.insert_blank_writable_tape();
+        sys.datasette_mut().play();
+        sys.mem_write(VIA_DDRB, 0x08);
+        sys.mem_write(PIA_CRB, MOTOR_ON);
+        for _ in 0..MOTOR_DELAY_CYCLES + 10 {
+            sys.tick();
+        }
+        for half in [100, 100, 200, 200, 50] {
+            let level = sys.via.orb() ^ 0x08;
+            sys.mem_write(VIA_PORT_B, level);
+            for _ in 0..half {
+                sys.tick();
+            }
+        }
+        let tape = sys.datasette().recorded_tap_image().expect("writable");
+        assert_eq!(tape.pulses, [200, 400]);
+        let saved = sys.flush_tape_image().expect("encodes").expect("writable");
+        sys.load_tap_bytes(&saved).expect("a PET tape");
+        assert_eq!(sys.datasette().pulse_count(), 2);
+    }
+
+    #[test]
+    fn a_tape_for_another_computer_is_refused() {
+        let mut sys = make_pet();
+        let mut image = TapImage {
+            version: 1,
+            system: TapSystem::Vic20,
+            video: TapVideo::Pal,
+            pulses: vec![48],
+        };
+        let err = sys.load_tap_bytes(&encode_tap(&image).expect("encodes"));
+        assert!(err.expect_err("a VIC-20 tape").contains("Vic20"));
+        // Tapes that never said which computer they were for read as the C64's.
+        image.system = TapSystem::C64;
+        sys.load_tap_bytes(&encode_tap(&image).expect("encodes"))
+            .expect("an unmarked tape");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Immutable v5 evidence and exact v6 native continuations.
+//! Immutable v5 evidence and exact current native continuations.
 use crate::{Model, PetRuntime};
 use emu198x_shell::{
     AudioCapture, HostIo, LatestFrameCapture, MachineCore, MachineTime, MediaImage, MediaKind,
@@ -91,12 +91,12 @@ fn continuation(r: &mut PetRuntime) -> Vec<u8> {
     postcard::to_allocvec(&(fields, r.snapshot().expect("final state"))).expect("output")
 }
 #[test]
-fn current_v6_states_resume_every_native_pixel_sample_clock_and_state() {
+fn current_states_resume_every_native_pixel_sample_clock_and_state() {
     for model in Model::ALL {
         let mut live = specimen(model);
-        let saved = live.snapshot().expect("current v6");
+        let saved = live.snapshot().expect("current state");
         let (version, _) = postcard::take_from_bytes::<u16>(&saved).expect("header");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         let expected = continuation(&mut live);
         let mut restored = runtime(model);
         restored.restore(&saved).expect("current restore");
@@ -159,7 +159,7 @@ fn original_v5_specimens_stay_intact_and_reject_before_payload_decoding() {
             for bytes in [&old[..], &[5u8][..]] {
                 assert!(
                     matches!(r.restore(bytes),Err(emu198x_shell::MachineError::InvalidSnapshot{reason})
-                    if reason=="unsupported snapshot version 5; expected 6")
+                    if reason=="unsupported snapshot version 5; expected 7")
                 );
                 assert_eq!(r.snapshot().expect("atomic rejection"), before);
             }

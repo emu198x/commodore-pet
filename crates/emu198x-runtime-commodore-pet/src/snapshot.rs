@@ -18,7 +18,8 @@ use crate::runtime::PetRuntime;
 // Version 4 preserves the VIA timer 2 load phase (#1677).
 // Version 5 fixes board/video identity, queued audio and pending PRG fidelity.
 // Version 6 adds the missing onboard IEEE-488 PIA and rejects v5 before decode.
-const SNAPSHOT_VERSION: u16 = 6;
+// Version 7 adds the tape deck, with its tape and how far it has run.
+const SNAPSHOT_VERSION: u16 = 7;
 
 /// Borrowing envelope used during encode — avoids cloning the live machine.
 #[derive(Serialize)]

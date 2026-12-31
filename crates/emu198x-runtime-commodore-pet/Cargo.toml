@@ -12,6 +12,7 @@ repository.workspace = true
 
 [dependencies]
 emu198x-shell = { workspace = true }
+emu198x-commodore-datasette = "0.1.0"
 emu198x-common-commodore-pet = { path = "../emu198x-common-commodore-pet", version = "0.53.5" }
 emu198x-machine-commodore-pet-2001-320008 = { path = "../emu198x-machine-commodore-pet-2001-320008", version = "0.53.5" }
 emu198x-machine-commodore-pet-2001n-32k = { path = "../emu198x-machine-commodore-pet-2001n-32k", version = "0.53.5" }
@@ -22,6 +23,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+format198x-commodore-c64-tap = "0.3.0"
 sha2 = { workspace = true }
 
 [lints]

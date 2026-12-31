@@ -174,7 +174,7 @@ fn check(first: bool) {
         "computed result: {result:?}"
     );
     capture(&s, first, "basic");
-    let saved = s.machine().snapshot().expect("v6");
+    let saved = s.machine().snapshot().expect("saved state");
     let mut r = PetRuntime::blank(Model::Pet2001Original8k);
     r.restore(&saved).expect("current restore");
     assert_eq!(r.snapshot().expect("round trip"), saved);
