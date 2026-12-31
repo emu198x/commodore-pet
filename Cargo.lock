@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-common-commodore-pet"
-version = "0.53.5"
+version = "0.53.6"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-mos-6502",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-pet-2001-320008"
-version = "0.53.5"
+version = "0.53.6"
 dependencies = [
  "emu198x-common-commodore-pet",
  "postcard",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-pet-2001n-32k"
-version = "0.53.5"
+version = "0.53.6"
 dependencies = [
  "emu198x-common-commodore-pet",
  "postcard",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-pet-4032"
-version = "0.53.5"
+version = "0.53.6"
 dependencies = [
  "emu198x-common-commodore-pet",
  "postcard",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-pet-8032"
-version = "0.53.5"
+version = "0.53.6"
 dependencies = [
  "emu198x-common-commodore-pet",
  "postcard",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-runtime-commodore-pet"
-version = "0.54.2"
+version = "0.54.3"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-common-commodore-pet",
