@@ -177,7 +177,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
             _ => 1980,
         },
         summary: format!(
-            "{}K PET board with matching firmware and keyboard. External IEEE-488 devices, cassette and full PIA handshake phases remain incomplete.",
+            "{}K PET board with matching firmware and keyboard. External IEEE-488 devices, the second cassette port and full PIA handshake phases remain incomplete.",
             if model == Model::Pet2001Original8k {
                 8
             } else {
@@ -199,18 +199,29 @@ pub fn profile_for(model: Model) -> MachineProfile {
                 false,
             ),
         ],
-        media_slots: vec![MediaSlot::new(
-            "program-1",
-            "Program (.prg)",
-            MediaKind::Program,
-            false,
-            WritebackPolicy::InMemoryOnly,
-        )],
+        media_slots: vec![
+            MediaSlot::new(
+                "tape-1",
+                "Datasette",
+                MediaKind::Tape,
+                false,
+                WritebackPolicy::SidecarOnly,
+            ),
+            MediaSlot::new(
+                "program-1",
+                "Program (.prg)",
+                MediaKind::Program,
+                false,
+                WritebackPolicy::InMemoryOnly,
+            ),
+        ],
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
             known_capability("variant-switch"),
             known_capability("keyboard-input"),
             known_capability("scripted-input"),
+            known_capability("tape-transport-control"),
+            known_capability(emu198x_shell::capability::ids::MEDIA_EXPORT),
         ]),
     }
 }

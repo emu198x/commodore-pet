@@ -3,8 +3,8 @@
 use crate::machine::Pet;
 use emu198x_shell::{
     AudioPacket, CapabilitySet, ControlCommand, FirmwareSet, FramePacket, HostIo, MachineCore,
-    MachineError, MachineProfile, MachineTime, MediaKind, MediaSet, PixelFormat, ResetKind,
-    RunResult, StopReason,
+    MachineError, MachineProfile, MachineTime, MediaImage, MediaKind, MediaSet,
+    MediaTransportAction, PixelFormat, ResetKind, RunResult, StopReason,
 };
 
 use crate::input::apply_input_event;
@@ -12,6 +12,7 @@ use crate::profiles::{
     BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, EDITOR_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model, profile_for,
 };
 use crate::snapshot;
+use emu198x_commodore_datasette::Datasette;
 use emu198x_shell::display::Display;
 
 const KERNAL_SIZE: usize = 4 * 1024;
@@ -177,14 +178,17 @@ impl PetRuntime {
                 ),
             });
         }
-        self.set_machine(Some(
+        let mut machine =
             Pet::new(self.model, kernal, basic, editor, char_rom).map_err(|reason| {
                 MachineError::InvalidFirmware {
                     id: EDITOR_FIRMWARE_ID.into(),
                     reason,
                 }
-            })?,
-        ));
+            })?;
+        if let Some(old) = &self.machine {
+            *machine.datasette_mut() = old.datasette().clone();
+        }
+        self.set_machine(Some(machine));
         self.time = MachineTime::default();
         Ok(())
     }
@@ -359,12 +363,60 @@ impl emu198x_shell::FamilyRuntime for PetRuntime {
     ) -> Result<Self, MachineError> {
         Self::from_firmware(model, firmware)
     }
+    fn replacement(
+        &self,
+        model: Model,
+        firmware: &emu198x_shell::FirmwareSet<'_>,
+    ) -> Result<Self, MachineError> {
+        let mut replacement = Self::from_firmware(model, firmware)?;
+        if let (Some(old), Some(new)) = (&self.machine, &mut replacement.machine) {
+            *new.datasette_mut() = old.datasette().clone();
+        }
+        Ok(replacement)
+    }
     fn native_frame_ticks(&self) -> u64 {
         self.model.frame_ticks()
     }
 }
 
 impl PetRuntime {
+    fn fitted_machine(&mut self) -> Result<&mut Pet, MachineError> {
+        self.machine
+            .as_mut()
+            .ok_or_else(|| MachineError::MissingFirmware {
+                id: KERNAL_FIRMWARE_ID.to_owned(),
+            })
+    }
+
+    /// Put a tape in the deck, or a blank one to record on.
+    fn load_tape(&mut self, image: &MediaImage<'_>) -> Result<(), MachineError> {
+        let machine = self.fitted_machine()?;
+        let loaded = if !image.writable {
+            machine.load_tap_bytes(image.bytes)
+        } else if image.bytes.is_empty() {
+            machine.insert_blank_writable_tape();
+            Ok(())
+        } else {
+            Err("only a blank tape can be recorded on".to_owned())
+        };
+        loaded.map_err(|reason| MachineError::InvalidMedia {
+            slot: image.slot.as_ref().to_owned(),
+            reason,
+        })
+    }
+
+    /// The tape recorded by `SAVE` as TAP bytes, or `None` without a writable
+    /// tape.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the recording can't be written as TAP.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.machine
+            .as_ref()
+            .map_or(Ok(None), |machine| machine.flush_tape_image())
+    }
+
     fn run_window(
         &mut self,
         target: MachineTime,
@@ -474,7 +526,8 @@ impl MachineCore for PetRuntime {
                     }
                     self.pending_prg = Some(image.bytes.to_vec());
                 }
-                MediaKind::Program => {
+                MediaKind::Tape if slot == "tape-1" => self.load_tape(image)?,
+                MediaKind::Program | MediaKind::Tape => {
                     return Err(MachineError::UnknownMediaSlot {
                         slot: slot.to_owned(),
                     });
@@ -483,6 +536,48 @@ impl MachineCore for PetRuntime {
             }
         }
         Ok(())
+    }
+
+    fn eject_media(&mut self, slot: &str) -> Result<(), MachineError> {
+        match slot {
+            "tape-1" => {
+                if let Some(machine) = &mut self.machine {
+                    *machine.datasette_mut() = Datasette::new();
+                }
+                Ok(())
+            }
+            "program-1" => Err(MachineError::UnsupportedOperation {
+                operation: "eject_media",
+            }),
+            _ => Err(MachineError::UnknownMediaSlot {
+                slot: slot.to_owned(),
+            }),
+        }
+    }
+
+    /// What `SAVE` has recorded, as a `tap`.
+    fn export_media(&self, slot: &str, format: &str) -> Result<Vec<u8>, MachineError> {
+        let invalid = |reason: String| MachineError::InvalidMedia {
+            slot: slot.to_owned(),
+            reason,
+        };
+        if slot != "tape-1" {
+            return Err(MachineError::UnknownMediaSlot {
+                slot: slot.to_owned(),
+            });
+        }
+        if format != "tap" {
+            return Err(invalid("cassette recordings export as tap".to_owned()));
+        }
+        let deck = self.machine.as_ref().map(|machine| machine.datasette());
+        if deck.is_some_and(|deck| deck.motor_on() && deck.sense_active()) {
+            return Err(invalid("the tape is still running".to_owned()));
+        }
+        let recorded = deck.is_some_and(|deck| deck.pulse_count() != 0);
+        self.flush_tape_image()
+            .map_err(invalid)?
+            .filter(|_| recorded)
+            .ok_or_else(|| invalid("no cassette recording".to_owned()))
     }
 
     fn run_frame(&mut self, host: &mut HostIo<'_>) -> Result<RunResult, MachineError> {
@@ -505,7 +600,27 @@ impl MachineCore for PetRuntime {
         snapshot::decode(self, bytes)
     }
 
+    /// The Datasette's PLAY and STOP keys. PLAY on a blank tape is RECORD and
+    /// PLAY together.
     fn command(&mut self, command: &ControlCommand) -> Result<(), MachineError> {
+        if let ControlCommand::MediaTransport(command) = command {
+            if command.slot != "tape-1" {
+                return Err(MachineError::UnknownMediaSlot {
+                    slot: command.slot.as_ref().to_owned(),
+                });
+            }
+            let deck = self.fitted_machine()?.datasette_mut();
+            match command.action {
+                MediaTransportAction::Start => deck.play(),
+                MediaTransportAction::Stop => deck.stop(),
+                _ => {
+                    return Err(MachineError::UnsupportedOperation {
+                        operation: "media-transport",
+                    });
+                }
+            }
+            return Ok(());
+        }
         Err(MachineError::UnsupportedOperation {
             operation: command.operation_name(),
         })

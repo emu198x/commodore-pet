@@ -1,5 +1,6 @@
 //! Checked fixed-board ownership over the family engine.
 use crate::{Board, Pet, PetKey};
+use emu198x_commodore_datasette::Datasette;
 use std::{marker::PhantomData, ops::Deref};
 /// Implemented by each concrete machine crate.
 pub trait Configuration {
@@ -50,6 +51,22 @@ impl<C: Configuration> PetCore<C> {
     }
     pub fn release_all_keys(&mut self) {
         self.inner.release_all_keys()
+    }
+    /// Put a TAP image in the deck, at its start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the image is malformed or names another computer.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.inner.load_tap_bytes(bytes)
+    }
+    /// Put a blank tape in the deck for a `SAVE`.
+    pub fn insert_blank_writable_tape(&mut self) {
+        self.inner.insert_blank_writable_tape()
+    }
+    /// The tape deck, for its keys and its tape.
+    pub fn datasette_mut(&mut self) -> &mut Datasette {
+        self.inner.datasette_mut()
     }
     pub fn cpu_mut(&mut self) -> &mut emu198x_mos_6502::M6502 {
         self.inner.cpu_mut()

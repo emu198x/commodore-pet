@@ -12,6 +12,12 @@ pub(crate) const PET_QUERY_PATHS: &[&str] = &[
     "machine.frame_count",
     "machine.master_clock",
     "model.screen_chars",
+    "tape.loaded",
+    "tape.motor_on",
+    "tape.playing",
+    "tape.pulse_count",
+    "tape.pulse_index",
+    "tape.sense",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,6 +42,12 @@ impl SessionQueryProvider<PetRuntime> for PetSessionQueryProvider {
             "machine.frame_count" => json!(machine.machine().map_or(0, |m| m.frame_count())),
             "machine.master_clock" => json!(machine.machine().map_or(0, |m| m.master_clock())),
             "cpu.pc" => json!(loaded(machine, path)?.cpu().regs.pc),
+            "tape.loaded" => json!(loaded(machine, path)?.datasette().is_loaded()),
+            "tape.motor_on" => json!(loaded(machine, path)?.datasette().motor_on()),
+            "tape.playing" => json!(loaded(machine, path)?.datasette().is_playing()),
+            "tape.pulse_count" => json!(loaded(machine, path)?.datasette().pulse_count()),
+            "tape.pulse_index" => json!(loaded(machine, path)?.datasette().pulse_index()),
+            "tape.sense" => json!(loaded(machine, path)?.datasette().sense_active()),
             _ => return Ok(None),
         };
         Ok(Some(QueryResult {

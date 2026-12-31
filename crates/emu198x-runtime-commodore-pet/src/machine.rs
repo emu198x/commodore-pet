@@ -1,5 +1,6 @@
 //! Closed dispatch for the four fixed PET board owners.
 use crate::profiles::Model;
+use emu198x_commodore_datasette::Datasette;
 use emu198x_common_commodore_pet::{Pet as State, PetKey};
 /// Live machine with a checked board owner.
 pub enum Pet {
@@ -99,6 +100,37 @@ impl Pet {
             Self::Pet2001n32k(m) => m.release_all_keys(),
             Self::Pet4032(m) => m.release_all_keys(),
             Self::Pet8032(m) => m.release_all_keys(),
+        }
+    }
+    /// Put a TAP image in the deck, at its start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the image is malformed or names another computer.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        match self {
+            Self::Pet2001Original8k(m) => m.load_tap_bytes(bytes),
+            Self::Pet2001n32k(m) => m.load_tap_bytes(bytes),
+            Self::Pet4032(m) => m.load_tap_bytes(bytes),
+            Self::Pet8032(m) => m.load_tap_bytes(bytes),
+        }
+    }
+    /// Put a blank tape in the deck for a `SAVE`.
+    pub fn insert_blank_writable_tape(&mut self) {
+        match self {
+            Self::Pet2001Original8k(m) => m.insert_blank_writable_tape(),
+            Self::Pet2001n32k(m) => m.insert_blank_writable_tape(),
+            Self::Pet4032(m) => m.insert_blank_writable_tape(),
+            Self::Pet8032(m) => m.insert_blank_writable_tape(),
+        }
+    }
+    /// The tape deck, for its keys and its tape.
+    pub fn datasette_mut(&mut self) -> &mut Datasette {
+        match self {
+            Self::Pet2001Original8k(m) => m.datasette_mut(),
+            Self::Pet2001n32k(m) => m.datasette_mut(),
+            Self::Pet4032(m) => m.datasette_mut(),
+            Self::Pet8032(m) => m.datasette_mut(),
         }
     }
     pub fn cpu_mut(&mut self) -> &mut emu198x_common_commodore_pet::M6502 {

@@ -1,4 +1,4 @@
-//! All current owners use the approved v6 contract and retain concrete identity.
+//! All current owners use the v7 save contract and retain concrete identity.
 use emu198x_runtime_commodore_pet::{Model, PetRuntime};
 use emu198x_shell::{MachineCore, MachineError};
 fn runtime(model: Model) -> PetRuntime {
@@ -25,11 +25,11 @@ fn four_board_profiles_and_current_saves_are_unambiguous() {
         let before = r.snapshot().expect("current");
         assert_eq!(
             postcard::take_from_bytes::<u16>(&before).expect("header").0,
-            6
+            7
         );
-        for version in [5u8, 7] {
+        for version in [5u8, 6, 8] {
             assert!(
-                matches!(r.restore(&[version]),Err(MachineError::InvalidSnapshot{reason}) if reason==format!("unsupported snapshot version {version}; expected 6"))
+                matches!(r.restore(&[version]),Err(MachineError::InvalidSnapshot{reason}) if reason==format!("unsupported snapshot version {version}; expected 7"))
             );
             assert_eq!(r.snapshot().expect("atomic rejection"), before);
         }
