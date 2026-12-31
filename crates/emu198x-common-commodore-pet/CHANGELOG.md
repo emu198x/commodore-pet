@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.6](https://github.com/emu198x/commodore-pet/compare/emu198x-common-commodore-pet-v0.53.5...emu198x-common-commodore-pet-v0.53.6) - 2026-12-31
+
+### Added
+
+- load and save programs with the PET's cassette
+
 ## [0.53.5](https://github.com/emu198x/commodore-pet/compare/emu198x-common-commodore-pet-v0.53.4...emu198x-common-commodore-pet-v0.53.5) - 2026-12-30
 
 ### Performance
