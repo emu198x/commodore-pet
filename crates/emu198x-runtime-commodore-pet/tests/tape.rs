@@ -45,7 +45,7 @@ const LONG: u32 = 704;
 fn program_tape(name: &[u8], start: u16, program: &[u8]) -> Vec<u8> {
     let byte = |pulses: &mut Vec<u32>, value: u8| {
         pulses.extend([LONG, MEDIUM]);
-        let parity = value.count_ones() % 2 == 0;
+        let parity = value.count_ones().is_multiple_of(2);
         for bit in (0..8).map(|bit| value >> bit & 1 != 0).chain([parity]) {
             pulses.extend(if bit {
                 [MEDIUM, SHORT]
