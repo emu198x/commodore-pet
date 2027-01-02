@@ -51,7 +51,22 @@ const KEYBOARD_BUFFER_LEN: usize = 10;
 static KEYBOARD: emu198x_shell::StandardKeyboard = emu198x_shell::StandardKeyboard::new(
     emu198x_shell::STANDARD_KEY_TIMING,
     crate::input::knows_key_name,
-);
+)
+.with_catch_up(catch_up_frames);
+
+/// How long after `ch` the ROM can take another key. Keys typed while BASIC
+/// stores a line wait in a ten-key buffer, and are lost once it is full.
+///
+/// With 27 KB of program, storing a 74-character expression needs up to 45
+/// frames more than the buffer covers, and a short line up to 5. Replacing a
+/// line moves the program twice, which the figure allows for.
+fn catch_up_frames(ch: char, line_length: u32) -> u32 {
+    if matches!(ch, '\n' | '\r') {
+        60 + line_length / 2
+    } else {
+        0
+    }
+}
 
 pub struct PetRuntime {
     profile: MachineProfile,
@@ -642,3 +657,17 @@ impl MachineCore for PetRuntime {
 }
 
 emu198x_shell::impl_6502_debug_primitives!(PetRuntime);
+
+#[cfg(test)]
+mod typing_tests {
+    use super::KEYBOARD;
+    use emu198x_shell::KeyboardTarget;
+
+    /// The times come from the real ROM; `tests/typed_program.rs` checks them.
+    #[test]
+    fn typed_text_waits_for_the_rom() {
+        assert_eq!(KEYBOARD.catch_up_frames('A', 200), 0);
+        assert!(KEYBOARD.catch_up_frames('\n', 0) >= 5);
+        assert!(KEYBOARD.catch_up_frames('\n', 74) >= 45);
+    }
+}
