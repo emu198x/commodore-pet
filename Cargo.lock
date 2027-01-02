@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-runtime-commodore-pet"
-version = "0.54.3"
+version = "0.54.4"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-common-commodore-pet",
